@@ -1,6 +1,6 @@
 // The scripts of one page, listed the same way for the capture and for the scripts gate, so a file
 // the capture records is a file the gate finds in an unchanged build.
-import { attr, byTag, find, findAll } from './html.mjs';
+import { attr, byTag, findAll, walk } from './html.mjs';
 import { relTokens } from './head.mjs';
 import { detectVendor } from './vendors.mjs';
 
@@ -17,10 +17,25 @@ function resolver(base) {
   };
 }
 
-// Resolves a page's URLs the way a browser does, <base href> included.
+const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
+
+// The href of the <base> a browser uses: the first HTML one that has an href. One with only a
+// target does not count, nor does one inside a <template>, which is inert.
+function baseHref(document) {
+  let href = null;
+  walk(document, (n) => {
+    if (href !== null || n.tagName === 'template') return false;
+    if (n.tagName === 'base' && n.namespaceURI === HTML_NAMESPACE) href = attr(n, 'href');
+    return undefined;
+  });
+  return href;
+}
+
+// Resolves a page's URLs the way a browser does, <base href> included. A browser ignores a base
+// that does not parse or is a data: or javascript: URL, and uses the page's own URL.
 export function pageResolver(document, pageUrl) {
-  const baseHref = attr(find(document, byTag('base')) ?? {}, 'href');
-  return resolver(resolver(pageUrl)(baseHref) ?? pageUrl);
+  const base = resolver(pageUrl)(baseHref(document));
+  return resolver(base && !/^(?:data|javascript):/.test(base) ? base : pageUrl);
 }
 
 // A <script type> that loads code other than a classic script.
@@ -44,7 +59,10 @@ function importMapUrls(code) {
 // One entry per <script> element (kind "script", "module" or "importmap"), each URL an import
 // map names right after its element (kind "importmap"), then each <link rel=modulepreload>
 // (kind "modulepreload"). A file URL listed by an earlier map or link is not listed again.
-export function pageScripts(document, resolve) {
+// A URL that does not resolve is listed as written, so it is still checked and never taken for
+// inline code.
+export function pageScripts(document, resolvePage) {
+  const resolve = (href) => resolvePage(href) ?? (href?.trim() || null);
   const scripts = [];
   const listed = new Set();
   const addFile = (src, kind) => {

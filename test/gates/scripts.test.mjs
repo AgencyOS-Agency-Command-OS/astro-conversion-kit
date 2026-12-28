@@ -154,3 +154,21 @@ test('import maps, modulepreload links and <base> are read as the capture reads 
   }));
   assert.equal(known.code, 0, known.stdout);
 });
+
+test('a <base> the browser ignores, or one it uses late, does not hide a script', async () => {
+  const cases = [
+    ['<base href="data:text/plain,x">', '//hidden.example.net/a.js'],
+    ['<base href="javascript:0">', '//hidden.example.net/a.js'],
+    ['<base href="mailto:a">', '//hidden.example.net/a.js'],
+    ['<base target="_blank"><base href="https://hidden.example.net/">', 'a.js'],
+    ['<template><base href="/"></template><base href="https://hidden.example.net/">', 'a.js'],
+  ];
+  for (const [i, [base, src]] of cases.entries()) {
+    const dist = makeDist(join(root, `dist-hidden-${i}`));
+    edit(dist, 'about/index.html', '<head>', `<head>${base}`);
+    edit(dist, 'about/index.html', '</body>', `<script src="${src}"></script></body>`);
+    const result = await scripts(dist, ['--paths', '/about/']);
+    assert.equal(result.code, 1, base);
+    assert.match(result.stdout, /\/about\/ host:hidden\.example\.net: expected null/, base);
+  }
+});
