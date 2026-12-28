@@ -177,7 +177,11 @@ Then, from the folder that holds `SITE`, with the plan's choices:
 
     node $KIT/skills/convert-site/scripts/init-site.mjs --dir $SITE --origin $LIVE --name "<site name>" --host <hosting> --trailing-slash <always|never> --repo https://github.com/<owner>/<slug>.git
 
-`init-site` keeps `capture/` and `.conversion/` and makes the one scaffold commit on `main`,
+If the site is one folder of a repository that already holds other sites, pass `--in-repo` and leave
+`--repo` out: init-site then runs no git command, and you commit the scaffold on your working branch.
+Point the host's project at that folder.
+
+`init-site` otherwise keeps `capture/` and `.conversion/` and makes the one scaffold commit on `main`,
 capture included (screenshots, Lighthouse reports and the media download stay ignored), then
 switches to `astro-rebuild`. If a capture file over 25 MB was listed in phase 2, add it to
 `.gitignore` before running `init-site`. If `npm install` fails inside it, follow the next step

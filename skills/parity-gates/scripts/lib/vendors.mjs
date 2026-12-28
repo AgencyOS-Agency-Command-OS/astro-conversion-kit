@@ -49,6 +49,22 @@ export const VENDORS = [
     code: /\bgrecaptcha\./,
     id: [/[?&]render=(?!explicit\b)([\w-]+)/, /sitekey['"]?\s*:\s*["']([\w-]+)["']/],
   },
+  // Call tracking, booking and review widgets: losing one loses leads, and nothing else on the page shows it.
+  {
+    vendor: 'highlevel',
+    src: /(?:msgsndr\.com|leadconnectorhq\.com)\//,
+    code: /msgsndr\.com|leadconnectorhq\.com/,
+    id: [/\/loc\/(\w+)\/pool\/\w+/, /data-widget-id=["']([\w-]+)["']/],
+  },
+  { vendor: 'callrail', src: /cdn\.callrail\.com/, code: /cdn\.callrail\.com/, id: [/callrail\.com\/companies\/(\d+)/] },
+  { vendor: 'calltrackingmetrics', src: /\.tctm\.(?:co|xyz)\//, code: /\.tctm\.(?:co|xyz)\//, id: [/\/\/(\d+)\.tctm\./] },
+  {
+    vendor: 'jobber',
+    src: /getjobber\.com|\/work_request_embed_snippet\.js/,
+    code: /getjobber\.com/,
+    id: [/client_hubs\/([\w-]+)/],
+  },
+  { vendor: 'elfsight', src: /(?:elfsight\.com|elfsightcdn\.com)\//, code: /elfsight\.com/, id: [] },
   { vendor: 'youtube', src: /youtube\.com\/(?:iframe_api|player_api)|ytimg\.com/, code: /youtube\.com\/iframe_api/, id: [] },
   { vendor: 'vimeo', src: /player\.vimeo\.com/, code: /player\.vimeo\.com/, id: [] },
   { vendor: 'maps', src: /maps\.googleapis\.com|maps\.google\.com/, code: /maps\.googleapis\.com/, id: [] },
@@ -69,3 +85,21 @@ export function detectVendor(src, code) {
   return { vendor: 'other', id: null };
 }
 
+const bareHost = (host) => host.toLowerCase().replace(/^www\./, '');
+
+// The name a script is listed and checked under: its vendor, or for a file from another host that
+// no rule knows, "host:<hostname>", so a service the kit has never heard of is still compared.
+// null for the site's own files and for inline code no rule matches.
+export function scriptName({ vendor, src }, origins) {
+  if (vendor !== 'other') return vendor;
+  if (!src || origins.length === 0) return null;
+  let url;
+  try {
+    url = new URL(src, origins[0]);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol)) return null;
+  const own = origins.some((origin) => bareHost(new URL(origin).host) === bareHost(url.host));
+  return own ? null : `host:${url.hostname.toLowerCase()}`;
+}

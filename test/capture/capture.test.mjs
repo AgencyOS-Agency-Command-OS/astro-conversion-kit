@@ -679,6 +679,20 @@ test('@import is followed into css/, on the site and on other hosts, cycle-safe,
   }
 });
 
+test('stylesheets another host refuses never stop the crawl; scripts.json names unknown services', async () => {
+  const cdn = await startStub(Object.fromEntries([1, 2, 3, 4].map((n) => [`/${n}.css`, { status: 403, body: 'no' }])));
+  const links = [1, 2, 3, 4].map((n) => `<link rel="stylesheet" href="${cdn.origin}/${n}.css">`).join('');
+  const site = await startStub({
+    '/': { body: `<html><head><title>Home</title>${links}<script src="https://widgets.example.net/w.js"></script><script src="/own.js"></script></head><body>x</body></html>` },
+  });
+  const out = tempDir();
+  const run = await capture([site.origin, '--out', out, '--delay', '0', '--no-rest']);
+  await site.close();
+  await cdn.close();
+  assert.equal(run.code, 0, run.stderr);
+  assert.deepEqual(Object.keys(readJson(out, 'scripts.json')), ['host:widgets.example.net']);
+});
+
 test('a redirected stylesheet records its final URL, and its @import resolves against it', async () => {
   const css = (body) => ({ headers: { 'Content-Type': 'text/css' }, body });
   const stub = await startStub({

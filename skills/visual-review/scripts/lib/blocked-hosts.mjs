@@ -19,6 +19,8 @@ export const BLOCKED_HOSTS = [
   'snap.licdn.com', 'px.ads.linkedin.com', 'analytics.tiktok.com', 'ct.pinterest.com',
   // Segment, Mixpanel, Plausible, Fathom, Matomo cloud
   'segment.com', 'segment.io', 'mxpnl.com', 'mixpanel.com', 'plausible.io', 'usefathom.com', 'matomo.cloud', 'innocraft.cloud',
+  // Call tracking: a test load would use up a tracking number and swap the one in the shot
+  'msgsndr.com', 'callrail.com', 'tctm.co',
   // Crisp, Tawk and Zendesk chat
   'crisp.chat', 'tawk.to', 'zdassets.com', 'zopim.com',
 ];

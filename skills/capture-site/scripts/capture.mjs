@@ -34,6 +34,7 @@ import { extensionOf, NEVER, NOT_PAGES, PAGE_EXTENSIONS } from './lib/page-rules
 import { cssImports } from './lib/css-urls.mjs';
 import { CHALLENGE, SUSPECT, detectChallenge } from './lib/challenge.mjs';
 import { excludedBy, parseExclude } from './lib/exclude.mjs';
+import { scriptName } from '../../parity-gates/scripts/lib/vendors.mjs';
 import { parse } from 'parse5';
 
 const USAGE = `Usage: node capture.mjs <origin> --out <dir> [options]
@@ -344,7 +345,10 @@ class Crawler {
 
   // Track the block streak: three different URLs blocked in a row means the site is blocking us.
   // A single URL that keeps answering 403 does not count more than once.
+  // A file on another host (a stylesheet from a CDN) that cannot be reached says nothing about the
+  // site, so it never counts: it is recorded with its status and the run goes on.
   noteBlocked(url) {
+    if (bareHost(new URL(url, this.state.origin)) !== bareHost(new URL(this.state.origin))) return false;
     this.streak.add(url);
     return this.streak.size >= BLOCK_LIMIT;
   }
@@ -1295,10 +1299,12 @@ class Crawler {
     json('links.json', { internal: plain(internal), external: plain(external), ...(prefixes.length ? { excluded: plain(excluded) } : {}) });
 
     const vendors = {};
+    const origins = [this.state.origin, this.state.canonicalOrigin].filter(Boolean);
     for (const r of inventory) {
       for (const s of r.scripts) {
-        if (s.vendor === 'other') continue;
-        const v = (vendors[s.vendor] ??= { id: null, ids: [], pages: [] });
+        const name = scriptName(s, origins);
+        if (!name) continue;
+        const v = (vendors[name] ??= { id: null, ids: [], pages: [] });
         if (s.id && !v.ids.includes(s.id)) v.ids.push(s.id);
         if (!v.pages.includes(r.path)) v.pages.push(r.path);
         v.id ??= s.id;

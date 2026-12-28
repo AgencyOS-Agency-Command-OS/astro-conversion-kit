@@ -108,3 +108,67 @@ test('usage and missing inputs exit 2; --help exits 0', async () => {
   assert.equal(help.code, 0);
   assert.match(help.stdout, /keep/);
 });
+
+// Call tracking, booking and review widgets: a dropped one must fail whether or not a rule names it.
+test('a service only the live site carries fails, by vendor name or by host', async () => {
+  const lost = baselineWith('baseline-lost-services', (json) => {
+    json.callrail = { id: null, ids: [], pages: ['/about/'], keep: true };
+    json['host:widgets.example.net'] = { id: null, ids: [], pages: ['/about/'], keep: true };
+  });
+  const result = await scripts(good, ['--paths', '/about/'], lost);
+  assert.equal(result.code, 1);
+  assert.match(result.stdout, /\/about\/ callrail: /);
+  assert.match(result.stdout, /\/about\/ host:widgets\.example\.net: /);
+});
+
+test('an unknown third-party script is checked under its host name, the site\'s own files are not', async () => {
+  const dist = makeDist(join(root, 'dist-widget'));
+  const { origin } = JSON.parse(readFileSync(join(baseline, 'meta.json'), 'utf8'));
+  edit(dist, 'about/index.html', '</body>',
+    `<script src="https://widgets.example.net/v1/w.js" defer></script><script src="${origin}/own.js"></script></body>`);
+  const extra = await scripts(dist, ['--paths', '/about/']);
+  assert.equal(extra.code, 1);
+  assert.match(extra.stdout, /\/about\/ host:widgets\.example\.net: expected null/);
+  assert.doesNotMatch(extra.stdout, /own\.js|host:127|host:localhost/);
+  const known = await scripts(dist, ['--paths', '/about/'], baselineWith('baseline-widget', (json) => {
+    json['host:widgets.example.net'] = { id: null, ids: [], pages: ['/about/'], keep: true };
+  }));
+  assert.equal(known.code, 0, known.stdout);
+});
+
+test('import maps, modulepreload links and <base> are read as the capture reads them', async () => {
+  const dist = makeDist(join(root, 'dist-indirect'));
+  edit(dist, 'about/index.html', '</head>', [
+    '<script type="importmap">{"imports":{"w":"https://maps.example.net/w.js"}}</script>',
+    '<link rel="modulepreload" href="https://preload.example.net/p.js">',
+    '</head>',
+  ].join('\n'));
+  edit(dist, 'contact/index.html', '<head>', '<head><base href="https://base.example.net/app/">');
+  edit(dist, 'contact/index.html', '</body>', '<script src="widget.js"></script></body>');
+  const names = ['maps', 'preload', 'base'].map((n) => `host:${n}.example.net`);
+  const unknown = await scripts(dist, ['--paths', '/about/,/contact/']);
+  assert.equal(unknown.code, 1);
+  for (const name of names) assert.ok(unknown.stdout.includes(`${name}: expected null`), unknown.stdout);
+  const known = await scripts(dist, ['--paths', '/about/,/contact/'], baselineWith('baseline-indirect', (json) => {
+    names.forEach((name, i) => { json[name] = { id: null, ids: [], pages: [i === 2 ? '/contact/' : '/about/'], keep: true }; });
+  }));
+  assert.equal(known.code, 0, known.stdout);
+});
+
+test('a <base> the browser ignores, or one it uses late, does not hide a script', async () => {
+  const cases = [
+    ['<base href="data:text/plain,x">', '//hidden.example.net/a.js'],
+    ['<base href="javascript:0">', '//hidden.example.net/a.js'],
+    ['<base href="mailto:a">', '//hidden.example.net/a.js'],
+    ['<base target="_blank"><base href="https://hidden.example.net/">', 'a.js'],
+    ['<template><base href="/"></template><base href="https://hidden.example.net/">', 'a.js'],
+  ];
+  for (const [i, [base, src]] of cases.entries()) {
+    const dist = makeDist(join(root, `dist-hidden-${i}`));
+    edit(dist, 'about/index.html', '<head>', `<head>${base}`);
+    edit(dist, 'about/index.html', '</body>', `<script src="${src}"></script></body>`);
+    const result = await scripts(dist, ['--paths', '/about/']);
+    assert.equal(result.code, 1, base);
+    assert.match(result.stdout, /\/about\/ host:hidden\.example\.net: expected null/, base);
+  }
+});

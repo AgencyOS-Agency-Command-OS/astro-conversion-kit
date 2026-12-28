@@ -53,6 +53,12 @@ never change `--ua` to get past a block.
 - `fingerprint` does not retry: a blocked home page, or one that is a bot challenge, is exit 3. `assets` and `shoot` back off and
   stop after 3 blocked responses in a row.
 
+### In a sandbox or behind a proxy
+
+Node's `fetch` ignores `HTTPS_PROXY` unless `NODE_USE_ENV_PROXY=1` is set; set it when every request
+fails at once while `curl` works. Allow the site's host and the hosts its pages load stylesheets and
+fonts from: a file on another host that cannot be reached is recorded and skipped, never a block.
+
 ## The command sequence
 
 Run from the folder that will hold `capture/` (the site repository's root). `<skill-dir>` is the
@@ -256,7 +262,7 @@ redirects to a captcha path. Every page then looks the same, so a capture of it 
     links.json            { internal, external } maps of link -> [pages that carry it]; with
                           --exclude also "excluded": { "<path>": [pages] }, the links under an
                           excluded prefix (kept in the HTML, never in internal, never requested)
-    scripts.json          third-party vendors with their ids and pages
+    scripts.json          third-party vendors (host:<hostname> when unknown), ids and pages
     media.json            every media file with sources, pages, status, type and bytes; a size
                           only the REST list names: downloaded: false, "unreferenced size";
                           query-string sizes under variants; resized: true when only a
