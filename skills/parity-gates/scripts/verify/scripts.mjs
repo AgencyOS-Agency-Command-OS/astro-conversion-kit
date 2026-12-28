@@ -4,30 +4,32 @@
 // across the site;
 // a vendor with keep: false is on no page; and no built page carries a vendor the live site did
 // not have. Built pages the live site did not serve at 200 (404.html) may carry kept vendors.
-import { readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertNodeVersion } from '../lib/node-version.mjs';
 import { gateArgs, report } from '../lib/gate-cli.mjs';
 import { attr, byTag, findAll, parseHtml } from '../lib/html.mjs';
-import { detectVendor } from '../lib/vendors.mjs';
+import { detectVendor, scriptName } from '../lib/vendors.mjs';
 import { distFiles, htmlPages, PAGE_KINDS, readJson, requireInputs } from '../lib/dist.mjs';
 
 const NAME = 'scripts';
 const NOTES = `
-Vendors are recognised by the same rules the capture uses. To drop a vendor from the build, set
+Vendors are recognised by the same rules the capture uses; a script from another host that no rule
+knows is listed as host:<hostname> and checked the same way. To drop a vendor from the build, set
 its keep to false in baseline/scripts.json; keep is the only field that may be edited there.
 `;
 
 // vendor -> [ids] of the third-party scripts on a page.
-export function vendorsOf(html) {
+export function vendorsOf(html, origins = []) {
   const vendors = new Map();
   const scripts = findAll(parseHtml(html), byTag('script')).filter((n) => (attr(n, 'type') ?? '').toLowerCase() !== 'application/ld+json');
   for (const node of scripts) {
     const src = attr(node, 'src');
     const code = src ? '' : node.childNodes.map((c) => c.value ?? '').join('');
-    const { vendor, id } = detectVendor(src, code);
-    if (vendor === 'other') continue;
+    const { vendor: rule, id } = detectVendor(src, code);
+    const vendor = scriptName({ vendor: rule, src }, origins);
+    if (!vendor) continue;
     const ids = vendors.get(vendor) ?? [];
     if (id && !ids.includes(id)) ids.push(id);
     vendors.set(vendor, ids);
@@ -39,13 +41,13 @@ const sameSet = (a, b) => a.length === b.length && a.every((x) => b.includes(x))
 const wanted = (entry) => (entry.ids?.length ? entry.ids : [entry.id].filter(Boolean));
 const shown = (ids) => (ids.length === 0 ? 'present' : ids.length === 1 ? ids[0] : ids);
 
-export function checkScripts({ dist, scripts, routes, paths = () => true }) {
+export function checkScripts({ dist, scripts, routes, origins = [], paths = () => true }) {
   const served = new Set(routes.filter((r) => r.status === 200 && PAGE_KINDS.has(r.kind)).map((r) => r.path));
   const pages = htmlPages(distFiles(dist)).filter((p) => paths(p.path));
   const failures = [];
   const builtIds = new Map();
   for (const page of pages) {
-    const found = vendorsOf(readFileSync(join(dist, page.file), 'utf8'));
+    const found = vendorsOf(readFileSync(join(dist, page.file), 'utf8'), origins);
     for (const [vendor, ids] of found) {
       if (scripts[vendor]?.keep !== true) failures.push({ path: page.path, field: vendor, expected: null, actual: shown(ids) });
     }
@@ -80,7 +82,9 @@ function main() {
   assertNodeVersion();
   const args = gateArgs(process.argv.slice(2), NAME, { notes: NOTES });
   requireInputs(NAME, args.dist, args.baseline, ['scripts.json', 'routes.json']);
+  const meta = existsSync(join(args.baseline, 'meta.json')) ? readJson(join(args.baseline, 'meta.json'), 'baseline') : {};
   const results = checkScripts({
+    origins: [meta.origin, meta.canonicalOrigin].filter(Boolean),
     dist: args.dist,
     scripts: readJson(join(args.baseline, 'scripts.json')),
     routes: readJson(join(args.baseline, 'routes.json')),

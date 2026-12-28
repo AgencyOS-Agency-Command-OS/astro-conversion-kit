@@ -4,6 +4,10 @@ A static site cannot receive a form, so every form posts to a third-party endpoi
 the default; any endpoint that accepts a plain HTML `POST` works the same way. The live site's
 form is never submitted.
 
+If the owner already runs a form handler (a serverless function deployed with the site, or a shared
+lead endpoint), use its URL as the endpoint and skip the form id. It must accept a plain HTML `POST`
+and answer with a redirect to the thank-you page, so the form works without JavaScript.
+
 ## Which forms this covers
 
 Only forms that send something (`method="post"`: contact, quote, sign-up). A `GET` form, such

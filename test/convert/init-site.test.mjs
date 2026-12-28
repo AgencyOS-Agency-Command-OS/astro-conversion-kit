@@ -345,6 +345,40 @@ test('anything else beside the capture is still refused', (t) => {
   assert.match(result.stderr, /Found:\n {2}notes\.txt\n/, 'only the stray file is listed');
 });
 
+test('--in-repo scaffolds a folder of an existing repository without touching its git state', (t) => {
+  const repo = tempDir(t, 'mono-');
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: GIT_ENV }).trim();
+  git('init', '-q', '-b', 'main');
+  plant(join(repo, 'README.md'), 'many sites\n');
+  git('add', '-A');
+  git('commit', '-q', '-m', 'first');
+  const head = git('rev-parse', 'HEAD');
+  const dir = join(repo, 'sites', 'one');
+  const args = (target, ...more) => [
+    INIT, '--dir', target, '--origin', 'https://www.example.com', '--name', 'One', '--host', 'vercel',
+    '--astro-version', '7.0.0', '--no-install', '--in-repo', ...more,
+  ];
+  const run = (...a) => spawnSync(process.execPath, args(...a), { encoding: 'utf8', env: GIT_ENV });
+
+  const done = run(dir);
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /nothing committed \(--in-repo\)/);
+  assert.ok(existsSync(join(dir, 'astro.config.mjs')));
+  assert.ok(!existsSync(join(dir, '.git')), 'no nested repository');
+  assert.equal(git('rev-parse', 'HEAD'), head);
+  assert.equal(git('branch', '--show-current'), 'main');
+
+  const outside = join(tempDir(t, 'plain-'), 'site');
+  const refused = run(outside);
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /not inside a git repository/);
+  assert.ok(!existsSync(outside));
+
+  const remote = run(join(repo, 'sites', 'two'), '--repo', 'https://git.example.com/x.git');
+  assert.equal(remote.status, 2);
+  assert.match(remote.stderr, /--repo does not go with --in-repo/);
+});
+
 test('usage errors exit 2 and write nothing', (t) => {
   const dir = tempDir(t, 'site-');
   const badHost = run(baseArgs(dir, null, { host: 'netlify' }));

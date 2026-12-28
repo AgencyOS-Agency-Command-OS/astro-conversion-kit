@@ -65,7 +65,8 @@ action path, method and fields, and so must a `post` form whose action is on ano
 
     { "ga4": { "id": "G-XXXXXXX", "ids": ["G-XXXXXXX"], "pages": ["/", "/contact/"], "keep": true } }
 
-One entry per third-party vendor, recognised by the same rules the capture uses. `keep` is
+One entry per third-party vendor, recognised by the same rules the capture uses. A script file from
+another host that no rule knows is an entry named `host:<hostname>`, gated the same way. `keep` is
 written `true`; set it to `false` to drop the vendor from the build. It is the only field that
 may be edited.
 

@@ -108,3 +108,30 @@ test('usage and missing inputs exit 2; --help exits 0', async () => {
   assert.equal(help.code, 0);
   assert.match(help.stdout, /keep/);
 });
+
+// Call tracking, booking and review widgets: a dropped one must fail whether or not a rule names it.
+test('a service only the live site carries fails, by vendor name or by host', async () => {
+  const lost = baselineWith('baseline-lost-services', (json) => {
+    json.callrail = { id: null, ids: [], pages: ['/about/'], keep: true };
+    json['host:widgets.example.net'] = { id: null, ids: [], pages: ['/about/'], keep: true };
+  });
+  const result = await scripts(good, ['--paths', '/about/'], lost);
+  assert.equal(result.code, 1);
+  assert.match(result.stdout, /\/about\/ callrail: /);
+  assert.match(result.stdout, /\/about\/ host:widgets\.example\.net: /);
+});
+
+test('an unknown third-party script is checked under its host name, the site\'s own files are not', async () => {
+  const dist = makeDist(join(root, 'dist-widget'));
+  const { origin } = JSON.parse(readFileSync(join(baseline, 'meta.json'), 'utf8'));
+  edit(dist, 'about/index.html', '</body>',
+    `<script src="https://widgets.example.net/v1/w.js" defer></script><script src="${origin}/own.js"></script></body>`);
+  const extra = await scripts(dist, ['--paths', '/about/']);
+  assert.equal(extra.code, 1);
+  assert.match(extra.stdout, /\/about\/ host:widgets\.example\.net: expected null/);
+  assert.doesNotMatch(extra.stdout, /own\.js|host:127|host:localhost/);
+  const known = await scripts(dist, ['--paths', '/about/'], baselineWith('baseline-widget', (json) => {
+    json['host:widgets.example.net'] = { id: null, ids: [], pages: ['/about/'], keep: true };
+  }));
+  assert.equal(known.code, 0, known.stdout);
+});

@@ -27,6 +27,8 @@ Options:
   --repo <git url>          add as remote "origin" when none is set
   --kit <dir>               kit root to copy from (default: this script's kit)
   --astro-version <ver>     astro version to pin (default: latest 7.x from npm)
+  --in-repo                 <path> is a folder of an existing git repository that holds other sites:
+                            no git init, commit or astro-rebuild branch; you commit it on your branch
   --no-install              skip npm install
   --help                    show this help
 
@@ -86,6 +88,7 @@ function parseOptions(argv) {
         repo: { type: 'string' },
         kit: { type: 'string' },
         'astro-version': { type: 'string' },
+        'in-repo': { type: 'boolean', default: false },
         'no-install': { type: 'boolean', default: false },
         help: { type: 'boolean', default: false },
       },
@@ -101,6 +104,7 @@ function parseOptions(argv) {
   if (!TRAILING[parsed['trailing-slash']]) {
     throw new UsageError(`--trailing-slash must be always or never, not "${parsed['trailing-slash']}"`);
   }
+  if (parsed['in-repo'] && parsed.repo) throw new UsageError('--repo does not go with --in-repo: the repository has its own remote');
   let url;
   try {
     url = new URL(parsed.origin);
@@ -242,6 +246,18 @@ function hasCommits(dir) {
   }
 }
 
+// --in-repo: the nearest existing folder above <dir> must be in a git work tree, and <dir> not one itself.
+function requireOuterRepo(dir) {
+  if (existsSync(join(dir, '.git'))) throw new UsageError(`--in-repo: ${dir} is a git repository of its own`);
+  let above = dir;
+  while (!existsSync(above)) above = dirname(above);
+  try {
+    execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd: above, stdio: 'ignore' });
+  } catch {
+    throw new UsageError(`--in-repo: ${dir} is not inside a git repository`);
+  }
+}
+
 function setUpGit(dir, repo) {
   if (!existsSync(join(dir, '.git'))) git(dir, ['init', '-q', '-b', 'main']);
   else if (!hasCommits(dir)) git(dir, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
@@ -254,10 +270,13 @@ function commitAndBranch(dir) {
   git(dir, ['switch', '-q', '-c', 'astro-rebuild']);
 }
 
-function npmInstall(dir) {
+function npmInstall(dir, inRepo) {
   try {
     execFileSync('npm', ['install', '--no-audit', '--no-fund'], { cwd: dir, stdio: 'inherit' });
   } catch {
+    if (inRepo) {
+      throw new UsageError(`npm install failed. The scaffold is written; fix the error above and run npm install in ${dir}.`);
+    }
     throw new UsageError(
       'npm install failed. The scaffold is written but not committed; do not run init-site again.\n' +
         `Fix the error above, then run in ${dir}:\n` +
@@ -307,13 +326,19 @@ export function initSite(argv) {
     SITEMAP_URL: sitemapUrl(dir, opts.url.origin),
   };
 
+  const inRepo = opts['in-repo'];
+  if (inRepo) requireOuterRepo(dir);
   mkdirSync(dir, { recursive: true });
-  setUpGit(dir, opts.repo);
+  if (!inRepo) setUpGit(dir, opts.repo);
   copyTemplates(templateDir, dir, values, host.skip);
   writePackageJson(dir, kitPkg, astroVersion);
   writeVercelJson(dir, opts['trailing-slash']);
   copyScripts(kit, dir);
-  if (!opts['no-install']) npmInstall(dir);
+  if (!opts['no-install']) npmInstall(dir, inRepo);
+  if (inRepo) {
+    console.log(`Scaffolded ${values.SITE_NAME} in ${dir} (host ${opts.host}); nothing committed (--in-repo).`);
+    return;
+  }
   commitAndBranch(dir);
   console.log(`Scaffolded ${values.SITE_NAME} in ${dir} (host ${opts.host}); on branch astro-rebuild.`);
 }

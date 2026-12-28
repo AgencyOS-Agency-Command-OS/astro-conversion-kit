@@ -10,6 +10,11 @@ by `npm run baseline`. Every vendor starts with `keep: true`: the default build 
 live loaded, on the same pages, with the same IDs. `keep` is the only field anyone edits in
 `baseline/`.
 
+A script file from a host the kit has no rule for is listed as `host:<hostname>` and gated like any
+vendor, so a dropped booking, review or call-tracking service fails even when the kit has never
+heard of it. Say in the plan what each `host:` entry is. An `<iframe>` or a service started only by
+inline code that no rule matches is not listed: look for those by eye.
+
 To drop a vendor:
 
 1. Record the decision (`state.mjs decision`, topic `drop <vendor>`, with the reason and the cost
