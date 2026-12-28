@@ -9,8 +9,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertNodeVersion } from '../lib/node-version.mjs';
 import { gateArgs, report } from '../lib/gate-cli.mjs';
-import { attr, byTag, findAll, parseHtml } from '../lib/html.mjs';
-import { detectVendor, scriptName } from '../lib/vendors.mjs';
+import { parseHtml } from '../lib/html.mjs';
+import { pageResolver, pageScripts } from '../lib/page-scripts.mjs';
+import { scriptName } from '../lib/vendors.mjs';
 import { distFiles, htmlPages, PAGE_KINDS, readJson, requireInputs } from '../lib/dist.mjs';
 
 const NAME = 'scripts';
@@ -20,14 +21,12 @@ knows is listed as host:<hostname> and checked the same way. To drop a vendor fr
 its keep to false in baseline/scripts.json; keep is the only field that may be edited there.
 `;
 
-// vendor -> [ids] of the third-party scripts on a page.
-export function vendorsOf(html, origins = []) {
+// vendor -> [ids] of the third-party scripts on a page, import maps and modulepreload links included.
+export function vendorsOf(html, origins = [], path = '/') {
   const vendors = new Map();
-  const scripts = findAll(parseHtml(html), byTag('script')).filter((n) => (attr(n, 'type') ?? '').toLowerCase() !== 'application/ld+json');
-  for (const node of scripts) {
-    const src = attr(node, 'src');
-    const code = src ? '' : node.childNodes.map((c) => c.value ?? '').join('');
-    const { vendor: rule, id } = detectVendor(src, code);
+  const document = parseHtml(html);
+  const resolve = pageResolver(document, new URL(path, origins[0] ?? 'http://localhost').href);
+  for (const { vendor: rule, id, src } of pageScripts(document, resolve)) {
     const vendor = scriptName({ vendor: rule, src }, origins);
     if (!vendor) continue;
     const ids = vendors.get(vendor) ?? [];
@@ -47,7 +46,7 @@ export function checkScripts({ dist, scripts, routes, origins = [], paths = () =
   const failures = [];
   const builtIds = new Map();
   for (const page of pages) {
-    const found = vendorsOf(readFileSync(join(dist, page.file), 'utf8'), origins);
+    const found = vendorsOf(readFileSync(join(dist, page.file), 'utf8'), origins, page.path);
     for (const [vendor, ids] of found) {
       if (scripts[vendor]?.keep !== true) failures.push({ path: page.path, field: vendor, expected: null, actual: shown(ids) });
     }

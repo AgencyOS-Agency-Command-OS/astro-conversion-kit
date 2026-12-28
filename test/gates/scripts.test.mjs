@@ -135,3 +135,22 @@ test('an unknown third-party script is checked under its host name, the site\'s 
   }));
   assert.equal(known.code, 0, known.stdout);
 });
+
+test('import maps, modulepreload links and <base> are read as the capture reads them', async () => {
+  const dist = makeDist(join(root, 'dist-indirect'));
+  edit(dist, 'about/index.html', '</head>', [
+    '<script type="importmap">{"imports":{"w":"https://maps.example.net/w.js"}}</script>',
+    '<link rel="modulepreload" href="https://preload.example.net/p.js">',
+    '</head>',
+  ].join('\n'));
+  edit(dist, 'contact/index.html', '<head>', '<head><base href="https://base.example.net/app/">');
+  edit(dist, 'contact/index.html', '</body>', '<script src="widget.js"></script></body>');
+  const names = ['maps', 'preload', 'base'].map((n) => `host:${n}.example.net`);
+  const unknown = await scripts(dist, ['--paths', '/about/,/contact/']);
+  assert.equal(unknown.code, 1);
+  for (const name of names) assert.ok(unknown.stdout.includes(`${name}: expected null`), unknown.stdout);
+  const known = await scripts(dist, ['--paths', '/about/,/contact/'], baselineWith('baseline-indirect', (json) => {
+    names.forEach((name, i) => { json[name] = { id: null, ids: [], pages: [i === 2 ? '/contact/' : '/about/'], keep: true }; });
+  }));
+  assert.equal(known.code, 0, known.stdout);
+});
