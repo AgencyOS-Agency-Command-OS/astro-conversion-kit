@@ -155,6 +155,17 @@ test('import maps, modulepreload links and <base> are read as the capture reads 
   assert.equal(known.code, 0, known.stdout);
 });
 
+test('an active base under an SVG template cannot disguise an external script as a local asset', async () => {
+  const dist = makeDist(join(root, 'dist-svg-template-base'));
+  edit(dist, 'about/index.html', '</body>', [
+    '<svg><template><foreignObject><base href="https://hidden.example.net/"></foreignObject></template></svg>',
+    '<script src="/_astro/reveal.js"></script></body>',
+  ].join('\n'));
+  const result = await scripts(dist, ['--paths', '/about/']);
+  assert.equal(result.code, 1, result.stdout + result.stderr);
+  assert.match(result.stdout, /\/about\/ host:hidden\.example\.net: expected null/);
+});
+
 test('a <base> the browser ignores, or one it uses late, does not hide a script', async () => {
   const cases = [
     ['<base href="data:text/plain,x">', '//hidden.example.net/a.js'],
