@@ -20,11 +20,12 @@ function resolver(base) {
 const HTML_NAMESPACE = 'http://www.w3.org/1999/xhtml';
 
 // The href of the <base> a browser uses: the first HTML one that has an href. One with only a
-// target does not count, nor does one inside a <template>, which is inert.
+// target does not count, nor does one inside an HTML <template>, which is inert.
+// SVG and MathML elements named template are not inert: keep traversing their descendants.
 function baseHref(document) {
   let href = null;
   walk(document, (n) => {
-    if (href !== null || n.tagName === 'template') return false;
+    if (href !== null || (n.tagName === 'template' && n.namespaceURI === HTML_NAMESPACE)) return false;
     if (n.tagName === 'base' && n.namespaceURI === HTML_NAMESPACE) href = attr(n, 'href');
     return undefined;
   });
